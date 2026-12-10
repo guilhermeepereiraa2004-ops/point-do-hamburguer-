@@ -5,10 +5,13 @@ import {PGlite} from '@electric-sql/pglite';
 import {createAuth} from '../lib/auth-config.ts';
 import {postgresDatabase} from '../db/postgres-adapter.ts';
 import {adminAccess} from '../db/admin-access.ts';
+import {createStaffAccount} from '../db/staff-accounts.ts';
+import {hashPassword} from 'better-auth/crypto';
 const base='https://point.example';
 async function fixture(t){
  const client=new PGlite();t.after(()=>client.close());
  await client.exec(readFileSync(new URL('../drizzle-pg/0002_admin_auth.sql',import.meta.url),'utf8'));
+ await client.exec(readFileSync(new URL('../drizzle-pg/0012_staff_role.sql',import.meta.url),'utf8'));
  const connection={release(){},async query(sql,values){const result=await client.query(sql,values);return {rows:result.rows,rowCount:result.affectedRows||result.rows.length,command:sql.trim().split(/\s/)[0].toUpperCase()};}};
  const pool={async connect(){return connection;},async end(){}};
  const secret='test-only-secret-with-at-least-32-characters';
@@ -27,7 +30,7 @@ test('own authentication denies public signup, hashes passwords, checks roles an
  const stored=(await client.query('SELECT password FROM auth_account')).rows[0].password;
  assert.notEqual(stored,input.password);assert.ok(stored.length>50);
  await client.query('INSERT INTO admin_access(user_id) VALUES($1)',[created.user.id]);
- assert.deepEqual(await adminAccess(store,created.user.id),{mustChangePassword:true});
+ assert.deepEqual(await adminAccess(store,created.user.id),{mustChangePassword:true,role:'admin'});
  const login=await request(auth,'/sign-in/username',{username:'admin',password:input.password});assert.equal(login.status,200);
  const cookies=login.headers.getSetCookie();assert.ok(cookies.some(c=>/HttpOnly/i.test(c)&&/Secure/i.test(c)&&/SameSite=Lax/i.test(c)));
  const cookie=cookies.map(c=>c.split(';')[0]).join('; ');
@@ -36,7 +39,7 @@ test('own authentication denies public signup, hashes passwords, checks roles an
  const csrf=await request(auth,'/sign-out',{},cookie,'https://attacker.example');assert.equal(csrf.status,403);
  const changed=await request(auth,'/change-password',{currentPassword:input.password,newPassword:'NovaSenhaValida!2026',revokeOtherSessions:true},cookie);assert.equal(changed.status,200);
  assert.equal(await auth.api.getSession({headers:new Headers({cookie})}),null);
- await client.query('UPDATE admin_access SET must_change_password=0 WHERE user_id=$1',[created.user.id]);assert.deepEqual(await adminAccess(store,created.user.id),{mustChangePassword:false});
+ await client.query('UPDATE admin_access SET must_change_password=0 WHERE user_id=$1',[created.user.id]);assert.deepEqual(await adminAccess(store,created.user.id),{mustChangePassword:false,role:'admin'});
  await client.query('UPDATE admin_access SET active=0 WHERE user_id=$1',[created.user.id]);assert.equal(await adminAccess(store,created.user.id),null);
  const old=await request(auth,'/sign-in/username',{username:'admin',password:input.password});assert.equal(old.status,401);
 });
@@ -44,4 +47,21 @@ test('login attempts are limited persistently across application instances',asyn
  const {auth,second}=await fixture(t);let response;
  for(let i=0;i<6;i++)response=await request(i<3?auth:second,'/sign-in/username',{username:'unknown',password:'NoValidPassword!2026'});
  assert.equal(response.status,429);
+});
+
+
+test('staff provisioned by owner can log in by username and must change the temporary password',async t=>{
+ const {client,auth,store}=await fixture(t);
+ const password='TestOnlyStaffPassword!2026';
+ const id=await createStaffAccount(store,{name:'Cozinha de teste',username:'cozinha'},await hashPassword(password));
+ assert.deepEqual(await adminAccess(store,id),{role:'staff',mustChangePassword:true});
+ const login=await request(auth,'/sign-in/username',{username:'cozinha',password});assert.equal(login.status,200);
+ const cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+ const session=await auth.api.getSession({headers:new Headers({cookie})});assert.equal(session.user.id,id);
+ const changed=await request(auth,'/change-password',{currentPassword:password,newPassword:'ChangedStaffPassword!2026',revokeOtherSessions:true},cookie);assert.equal(changed.status,200);
+ assert.equal(await auth.api.getSession({headers:new Headers({cookie})}),null);
+ await client.query('UPDATE admin_access SET must_change_password=0 WHERE user_id=$1',[id]);
+ assert.deepEqual(await adminAccess(store,id),{role:'staff',mustChangePassword:false});
+ assert.equal((await request(auth,'/sign-in/username',{username:'cozinha',password})).status,401);
+ assert.equal((await request(auth,'/sign-in/username',{username:'cozinha',password:'ChangedStaffPassword!2026'})).status,200);
 });

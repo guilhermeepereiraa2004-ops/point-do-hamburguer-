@@ -1,0 +1,21 @@
+.staff-order-board .board-stage-switch { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media (min-width:1181px) { .staff-order-board .board-columns { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+.staff-stock-note { padding:16px 20px; margin-bottom:20px; border:1px solid #eaded5; border-radius:12px; background:#fff9f3; color:#756357; font-size:13px; }
+.staff-stock-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:16px; }
+.staff-stock-card { display:flex; flex-direction:column; align-items:flex-start; gap:20px; padding:22px; background:#fff; border:1px solid #e8e2dd; border-radius:18px; }
+.staff-stock-card h2 { font-size:16px; margin:0 0 6px; overflow-wrap:anywhere; }
+.staff-stock-card small { color:#756b64; }
+.staff-stock-balance { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:#756b64; }
+.staff-stock-balance>strong { font-size:25px; color:#302823; }
+.staff-stock-card>.availability-action { margin-top:auto; min-height:44px; }
+.staff-account-list { display:grid; gap:14px; margin-top:24px; }
+.staff-account-card { display:flex; gap:20px; align-items:center; justify-content:space-between; padding:22px; border:1px solid #e8e2dd; border-radius:16px; background:white; }
+.staff-account-card h3 { margin:0 0 6px; font-size:16px; }
+.staff-account-card p { margin:0; color:#756b64; font-size:13px; }
+.staff-account-card small { display:block; margin-top:7px; color:#8a4b24; }
+.staff-account-card button { min-height:44px; padding:10px 16px; border:1px solid #e4d6ca; border-radius:10px; font-weight:600; }
+.staff-credentials { margin:16px 0; padding:18px; border:1px solid #ebd7c7; border-radius:12px; background:#fff8f1; overflow-wrap:anywhere; }
+.staff-credentials label { display:block; margin:12px 0; font-size:13px; }
+.staff-credentials input { width:100%; margin-top:6px; font-family:monospace; font-size:16px; padding:12px; border:1px solid #dcc9ba; border-radius:8px; background:white; }
+@media(max-width:900px) { .workspace-shortcuts.staff-shortcuts { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media(max-width:560px) { .staff-stock-grid { grid-template-columns:1fr; } .staff-account-card { align-items:flex-start; flex-direction:column; } .staff-account-card button { width:100%; } }

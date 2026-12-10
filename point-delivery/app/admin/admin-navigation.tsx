@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bell, BookOpen, ClipboardList, Ellipsis, LayoutDashboard, Package, Settings2, TrendingUp, Users, X } from "lucide-react";
+import { ArrowUpRight, Bell, BookOpen, ClipboardList, Ellipsis, LayoutDashboard, Package, Settings2, TrendingUp, Users, UserRoundCog, X } from "lucide-react";
+import { isStaffSection, type PanelRole } from "@/domain/panel-access";
 import { BrandLogo } from "@/components/brand-logo";
 import { AdminAccount } from "@/components/admin-account";
 import "./admin-navigation.css";
@@ -14,6 +15,7 @@ const sections = {
   financeiro: { label: "Financeiro", icon: TrendingUp },
   clientes: { label: "Clientes", icon: Users },
   precos: { label: "Preços", icon: Settings2 },
+  funcionarios: { label: "Funcionários", icon: UserRoundCog },
   notificacoes: { label: "Notificações", icon: Bell },
 };
 export type AdminSection = keyof typeof sections;
@@ -21,19 +23,21 @@ export const adminSectionLabel = (section: AdminSection) => sections[section].la
 const groups = [
   { label: "Visão geral", sections: ["dashboard"] },
   { label: "Operação", sections: ["pedidos", "cardapio", "estoque"] },
-  { label: "Gestão", sections: ["financeiro", "clientes", "precos", "notificacoes"] },
+  { label: "Gestão", sections: ["financeiro", "clientes", "precos", "notificacoes", "funcionarios"] },
 ] as const;
 const shortcuts = ["dashboard", "pedidos", "estoque", "financeiro"] as const;
 const pendingLabel = (count: number) => `${count} ${count === 1 ? "pedido" : "pedidos"} em andamento`;
 
 type NavigationProps = {
+  role?: PanelRole;
   current: AdminSection;
   pending: number;
   onNavigate: (section: AdminSection) => void;
 };
 
-function SectionButtons({ current, pending, onNavigate }: NavigationProps) {
-  return groups.map(group => <div className="workspace-nav-group" key={group.label}>
+function SectionButtons({ current, pending, onNavigate, role = "admin" }: NavigationProps) {
+  const visibleGroups = groups.map(group => ({ ...group, sections: group.sections.filter(id => role === "admin" || isStaffSection(id)) })).filter(group => group.sections.length);
+  return visibleGroups.map(group => <div className="workspace-nav-group" key={group.label}>
     <span className="workspace-nav-label">{group.label}</span>
     {group.sections.map(id => {
       const { label, icon: Icon } = sections[id];
@@ -52,7 +56,8 @@ function WorkspaceLinks() {
   </div>;
 }
 
-export function AdminNavigation({ current, pending, onNavigate, connected }: NavigationProps & { connected: boolean }) {
+export function AdminNavigation({ current, pending, onNavigate, connected, role = "admin" }: NavigationProps & { connected: boolean }) {
+  const visibleShortcuts: AdminSection[] = role === "staff" ? ["pedidos", "estoque", "notificacoes"] : [...shortcuts];
   const [open, setOpen] = useState(false);
   const sheet = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -76,10 +81,10 @@ export function AdminNavigation({ current, pending, onNavigate, connected }: Nav
     <aside className="workspace-sidebar">
       <a className="workspace-brand" href="/" aria-label="Point do Hambúrguer, início da loja">
         <BrandLogo variant="icon" className="workspace-brand-icon" decorative eager/>
-        <span><strong>Point do Hambúrguer</strong><small>Painel administrativo</small></span>
+        <span><strong>Point do Hambúrguer</strong><small>{role === "staff" ? "Painel do funcionário" : "Painel administrativo"}</small></span>
       </a>
       <nav className="workspace-navigation" aria-label="Navegação administrativa">
-        <SectionButtons current={current} pending={pending} onNavigate={navigate}/>
+        <SectionButtons current={current} pending={pending} onNavigate={navigate} role={role}/>
       </nav>
       <footer className="workspace-sidebar-footer">
         <WorkspaceLinks/>
@@ -87,8 +92,8 @@ export function AdminNavigation({ current, pending, onNavigate, connected }: Nav
       </footer>
     </aside>
 
-    <nav className="workspace-shortcuts" aria-label="Atalhos administrativos">
-      {shortcuts.map(id => {
+    <nav className={`workspace-shortcuts${role === "staff" ? " staff-shortcuts" : ""}`} aria-label="Atalhos administrativos">
+      {visibleShortcuts.map(id => {
         const { label, icon: Icon } = sections[id];
         return <button type="button" key={id} aria-current={current === id ? "page" : undefined} onClick={() => navigate(id)}>
           <span className="workspace-shortcut-icon"><Icon size={21} aria-hidden="true"/>
@@ -97,7 +102,7 @@ export function AdminNavigation({ current, pending, onNavigate, connected }: Nav
           {id === "dashboard" ? "Início" : label}
         </button>;
       })}
-      <button type="button" className={shortcuts.some(id => id === current) ? undefined : "has-current-section"} aria-haspopup="dialog" aria-expanded={open} aria-controls="workspace-mobile-menu" onClick={openSheet}>
+      <button type="button" className={visibleShortcuts.some(id => id === current) ? undefined : "has-current-section"} aria-haspopup="dialog" aria-expanded={open} aria-controls="workspace-mobile-menu" onClick={openSheet}>
         <span className="workspace-shortcut-icon"><Ellipsis size={23} aria-hidden="true"/></span>Mais
       </button>
     </nav>
@@ -111,7 +116,7 @@ export function AdminNavigation({ current, pending, onNavigate, connected }: Nav
           <button type="button" ref={closeButton} aria-label="Fechar menu" onClick={() => sheet.current?.close()}><X size={21} aria-hidden="true"/></button>
         </header>
         <nav className="workspace-navigation" aria-label="Todas as áreas administrativas">
-          <SectionButtons current={current} pending={pending} onNavigate={navigate}/>
+          <SectionButtons current={current} pending={pending} onNavigate={navigate} role={role}/>
         </nav>
         <WorkspaceLinks/>
       </div>

@@ -172,3 +172,7 @@ O usuário recusou Clerk e domínio próprio. Login próprio com Better Auth/use
 
 ## Recuperação de notificações — 27/11/2026
 Adicionada dependência fixada `@vercel/queue` 0.11.0 e trigger privado Vercel Queues para tentativas autônomas por pedido, com recibos existentes e janela de 24 horas. Mensagens só com UUID/versão; credencial OIDC da hospedagem. Local não registra consumidor remoto. Detalhes e limites em docs/arquitetura.md. Integração requer o próximo deploy; validação local não comprova recebimento físico no Android.
+
+
+## Autorização por perfil — 10/12/2026
+Mantidos Better Auth/username, sessões PostgreSQL e cadastro público desativado. `admin_access.role` distingue proprietário (`admin`) de funcionário (`staff`), com autorização em cada API e DTO operacional sem valores. A área Funcionários provisiona acessos individuais com senha temporária e troca obrigatória, e permite revogação de sessões/aparelhos. Sem novo serviço externo. Matriz e ordem de migração/publicação em docs/arquitetura.md.

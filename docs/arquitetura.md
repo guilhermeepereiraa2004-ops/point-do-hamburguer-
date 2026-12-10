@@ -91,3 +91,28 @@ O consumidor faz uma passagem por execução e solicita nova tentativa em 30, 60
 O consumidor só é registrado em execução de produção na Vercel (`VERCEL=1` e `NODE_ENV=production`); a rota local retorna 403, sem ler o banco ou consumir mensagens remotas. Autenticação do serviço usa OIDC da Vercel, sem nova chave no repositório. A publicação do próximo deploy é necessária para provisionar o trigger. Não há dependência de aplicativo adicional. Fonte: https://vercel.com/docs/queues/quickstart e https://vercel.com/docs/queues/sdk.
 
 Se publicar a mensagem falhar em três tentativas curtas, o outbox PostgreSQL permanece e o envio imediato/consultas administrativas continuam como alternativa; esse intervalo entre commit no banco e aceite da fila não é uma transação distribuída. A fila reforça recuperação, sem garantia absoluta de entrega ou som físico: dependem também de rede, provedor, navegador, permissões e aparelho. As opções de som do worker e da sineta aberta foram preservadas.
+
+
+## Perfil de funcionário — 10/12/2026
+A migração `0012_staff_role` acrescenta `admin_access.role` com os papéis `admin` (proprietário) e `staff` (funcionário). Os acessos existentes permanecem `admin`. `getAdminIdentity` consulta papel, ativação e troca obrigatória de senha no banco a cada requisição; sessão autenticada não basta. `isAdmin` passa a significar proprietário. Cadastro público continua desativado.
+
+| Operação | Proprietário | Funcionário |
+|---|---|---|
+| Pedidos em andamento: itens, quantidades, destinatário, contato, entrega e observações | Sim | Sim |
+| Avançar recebido → preparo → entrega → concluído | Sim | Sim |
+| Cancelar pedido ou consultar histórico concluído/cancelado | Sim | Não |
+| Consultar saldo e pausar/liberar produto sem mudar quantidade | Sim | Sim |
+| Ajustar estoque, editar cadastro/preços, abrir/fechar hamburgueria | Sim | Não |
+| Dashboard, Financeiro, Clientes e valores históricos | Sim | Não |
+| Sineta, notificações e aparelhos da própria conta; senha própria | Sim | Sim |
+| Criar e desativar funcionários | Sim | Não |
+
+`GET /api/admin` escolhe a consulta pelo papel validado no servidor. `readStaffDashboard` lê somente pedidos ativos, suas linhas e um conjunto permitido de campos do estoque; não executa consultas de financeiro, relatório ou clientes. O JSON operacional não inclui total, subtotal, taxa, pagamento/troco, preço de produto ou preço no snapshot de cada hambúrguer. Snapshots são reconstruídos por lista de campos permitidos. Não há ocultação apenas visual. Valores do cardápio público continuam públicos para qualquer visitante.
+
+`POST /api/admin` permite ao funcionário apenas status `preparo`, `entrega`, `concluido` e disponibilidade booleana; as transições continuam validadas pela regra existente e pelo banco. A rejeição ocorre antes da operação de persistência. Não se aceita papel enviado pelo cliente. Respostas privadas usam `Cache-Control: private, no-store`; operações exigem origem válida. O servidor entrega um painel separado, começando em Pedidos, com navegação desktop/mobile filtrada. Ao concluir, retorna à etapa Recebidos; histórico não é enviado ao funcionário. Avisos somem na troca de módulo e confirmações positivas expiram.
+
+`/api/admin/staff` é exclusivo do proprietário. Criação valida nome/usuário e gera senha temporária aleatória de 144 bits, usando o hash do Better Auth. Usuário, credencial e autorização `staff` são inseridos em uma transação. A senha é retornada uma vez, exibida apenas na memória do formulário e exige troca antes de qualquer operação administrativa ou configuração de notificações. O e-mail interno sintético por UUID existe somente para o modelo do Better Auth; acesso é pelo nome de usuário, sem serviço de e-mail. Desativar/reativar afeta somente registros `staff`, revoga sessões e remove inscrições push em uma instrução atômica. Reativação exige novo login e ativação dos aparelhos; a conta do proprietário não pode ser alvo. A recuperação CLI do proprietário filtra `role='admin'`.
+
+Sineta, opções do service worker e fila durável foram preservadas. Inscrições e gestão de aparelhos continuam limitadas à própria conta; o outbox inclui funcionários ativos após a troca de senha e deixa de enviar quando revogados. Testes com PostgreSQL isolado verificam o filtro e a remoção de aparelhos; não constituem teste físico de entrega ou som em um novo aparelho.
+
+Implantação: aplicar `0012_staff_role` pelo migrador PostgreSQL antes de direcionar tráfego ao novo código; migração aditiva compatível com o código publicado anterior. Nenhuma conta real de funcionário é criada automaticamente. Depois da publicação, o proprietário usa **Mais → Funcionários** no celular (ou o menu lateral no desktop) para criar os acessos.

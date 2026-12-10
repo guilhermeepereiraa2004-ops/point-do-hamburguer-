@@ -11,6 +11,6 @@ export async function getAdminIdentity() {
 }
 export async function isAdmin() {
   const identity = await getAdminIdentity();
-  return Boolean(identity && !identity.mustChangePassword);
+  return Boolean(identity?.role === "admin" && !identity.mustChangePassword);
 }
 export async function assertAdmin() { if (!await isAdmin()) throw new Error("Acesso administrativo necessário."); }

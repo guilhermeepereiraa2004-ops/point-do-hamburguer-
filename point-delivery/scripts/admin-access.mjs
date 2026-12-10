@@ -5,7 +5,7 @@ import { createAuth } from "../lib/auth-config.ts";
 import { mkdirSync,writeFileSync } from "node:fs";
 const pool=new Pool({connectionString:process.env.DATABASE_URL,max:2});
 try {
-  const {rows:existing}=await pool.query("SELECT user_id FROM admin_access WHERE active=1");
+  const {rows:existing}=await pool.query("SELECT user_id FROM admin_access WHERE active=1 AND role='admin'");
   const password=randomBytes(24).toString('base64url');
   let id=existing[0]?.user_id;
   if(existing.length&&!process.argv.includes('--reset')) { console.log('Administrador já cadastrado. Nenhuma credencial alterada.'); process.exitCode=0; }
