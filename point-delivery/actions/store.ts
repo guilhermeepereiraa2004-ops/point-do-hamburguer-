@@ -86,9 +86,9 @@ export async function updateCatalog(input: Record<string, unknown>) {
   const kind = input.kind;
   const value = input.value;
   if (kind === "store-status") {
-    if (typeof value !== "boolean") throw new Error("Informe se a loja deve ficar aberta ou fechada.");
+    if (typeof value !== "boolean") throw new Error("Informe se a hamburgueria deve ficar aberta ou fechada.");
     const result = await raw.prepare("UPDATE settings SET value=? WHERE key='storeOpen'").bind(value ? 1 : 0).run();
-    if (!result.meta.changes) throw new Error("Controle da loja ainda não configurado.");
+    if (!result.meta.changes) throw new Error("Controle da hamburgueria ainda não configurado.");
     return;
   }
   if (kind === "featured") {
