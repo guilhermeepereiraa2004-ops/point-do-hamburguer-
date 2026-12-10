@@ -6,7 +6,7 @@ import type { IntroFont } from "@/components/intro-fonts";
 import { InstallApp } from "@/components/install-app";
 import { HowItWorks } from "@/components/how-it-works";
 import { ArrowDown, ArrowLeft, ArrowRight, Check, CheckCircle2, ChefHat, ChevronRight, Copy, Flame, Hamburger, Leaf, MapPin, Minus, Plus, ShoppingBag, Sparkles, X } from "lucide-react";
-import { accompanimentChoices, countItems, getStockShortages, isIngredientAvailable, money, summarize, type StockShortage, type Ingredient, type Selection } from "@/domain/menu";
+import { accompanimentChoices, countItems, getStockShortages, isIngredientAvailable, money, summarize, type Ingredient, type Selection } from "@/domain/menu";
 import { BurgerPreview, IngredientPhoto } from "@/components/burger-preview";
 import { StockAvailability } from "@/components/stock-availability";
 import { IngredientAvailability } from "@/components/ingredient-availability";
@@ -29,6 +29,7 @@ import { FloatingOrderBag } from "@/components/floating-order-bag";
 import { OrderBag } from "@/components/order-bag";
 import { burgerIsFinished, nextUnfinishedBurger, repeatBurgerRecipe, resizeBurgerDrafts } from "@/domain/assembly-flow";
 import { RepeatBurger } from "@/components/repeat-burger";
+import { CustomerApiError, orderConnectionMessage, readOrderResponse } from "@/lib/customer-api-response";
 const hints: Record<string,string> = {"carne-hamburguer":"O clássico que não tem erro",frango:"Macio e cheio de sabor",queijo:"Derretido no ponto certo",cheddar:"Cremosidade de respeito",catupiry:"Um toque extra de cremosidade",bacon:"Crocante de verdade",ovo:"Aquele reforço especial",presunto:"Combina com tudo",calabresa:"Um toque de personalidade",salsicha:"Sabor de infância","milho-verde":"Docinho e suculento",ervilha:"Um verdinho a mais",cebola:"Sabor em cada mordida",salada:"Alface e tomate fresquinhos","batata-palha":"O croc final"};
 function Counter({item,value,onChange,disabled=false}:{item:Ingredient;value:number;onChange:(n:number)=>void;disabled?:boolean}) {return <div className={`counter ${value?"has-value":""}`}><button type="button" aria-label={`Remover ${item.name}`} disabled={disabled||!value} onClick={()=>onChange(-1)}><Minus size={15}/></button><span aria-live="polite">{value}</span><button type="button" aria-label={`Adicionar ${item.name}`} disabled={disabled||value>=Math.min(item.maxQty,item.stock)||!isIngredientAvailable(item)} aria-describedby={`availability-${item.id}`} onClick={()=>onChange(1)}><Plus size={15}/></button></div>;}
 export default function Home({fontVariant="atual",introPreview=false,introFont="anton"}:{fontVariant?:"atual"|"poppins";introPreview?:boolean;introFont?:IntroFont}){
@@ -229,15 +230,15 @@ export default function Home({fontVariant="atual",introPreview=false,introFont="
   const form=new FormData(e.currentTarget);keyRef.current||=crypto.randomUUID();
   try{
    const r=await fetch("/api/orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:keyRef.current,burgers:orderBurgers,recipients:menuOnly?[]:recipients,extras,expectedTotal:total,...Object.fromEntries(form)})});
-   const data=await r.json() as {error?:string;code:string;trackingUrl?:string;shortages?:StockShortage[]};
+   const data=await readOrderResponse(r);
    if(!r.ok){
     await loadCatalog();
     if(data.code==="INSUFFICIENT_STOCK"&&data.shortages?.length){setCatalog(current=>({...current,ingredients:current.ingredients.map(item=>{const missing=data.shortages?.find(i=>i.id===item.id);return missing?{...item,stock:missing.available}:item;})}));return;}
-    throw new Error(data.error);
+    throw new CustomerApiError(data.error);
    }
    clearSavedBag();setSavedBagNotice("");setTrackingUrl(data.trackingUrl||"");setCheckout(false);setSuccess(data.code);setCheckoutDraft({});setBurgers([{pao:1}]);setMenuOnly(false);setRecipients([""]);setCompletedSignatures([]);setStep(0);setExtras({});setActiveBurger(0);setClosedSignature(null);keyRef.current="";
    if(data.trackingUrl)window.location.assign(data.trackingUrl);
-  }catch(e){setError(e instanceof Error?e.message:"Falha de conexão. Tente novamente.");}finally{setSending(false);}
+  }catch(e){setError(e instanceof CustomerApiError?e.message:orderConnectionMessage);}finally{setSending(false);}
  }
 
  return <div className={`storefront${fontVariant==="poppins"?" font-poppins":""}`}><BrandIntro previewMotion={introPreview} captionFont={introFont}/><header className="site-header point-header"><div className="container header-inner"><a className="point-brand" href={fontVariant==="poppins"?"/poppins":"/"} aria-label="Point do Hambúrguer, início"><BrandLogo variant="icon" decorative eager/><span className="point-brand-name" aria-hidden="true"><strong>Point do</strong><span>Hambúrguer</span></span></a><nav className="desktop-nav"><a href="#montar" className="active" onClick={()=>goToStep(0)}>Monte seu burger</a><a href="#montar" onClick={()=>goToStep(0)}>Cardápio</a><a href="#como-funciona">Como funciona</a></nav></div></header>

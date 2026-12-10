@@ -1,4 +1,5 @@
 "use client";
+import { acknowledgeOrders, readAcknowledgedOrders } from "@/lib/order-acknowledgements";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Check, ClipboardList, Pause, Play, X } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
@@ -109,7 +110,7 @@ export default function StaffPanel() {
     }
   }, []);
   useEffect(() => {
-    try { const ids = JSON.parse(localStorage.getItem("point-ack") || "[]"); if (Array.isArray(ids)) acknowledged.current = new Set(ids); } catch {}
+    acknowledged.current = readAcknowledgedOrders();
     void load(); const timer = setInterval(() => void load(), 5000);
     const refresh = () => { if (document.visibilityState === "visible") void load(); };
     const pushed = (event: MessageEvent) => { if (event.data?.type === "POINT_NEW_ORDER") void load(); };
@@ -119,8 +120,7 @@ export default function StaffPanel() {
   }, [load]);
   useEffect(() => { if (!notice || notice.error) return; const timer = setTimeout(() => setNotice(null), 5000); return () => clearTimeout(timer); }, [notice]);
   function acknowledge(ids: string[]) {
-    ids.forEach(id => acknowledged.current.add(id));
-    try { localStorage.setItem("point-ack", JSON.stringify([...acknowledged.current])); } catch {}
+    acknowledgeOrders(acknowledged.current, ids);
     setUnseen(current => current.filter(id => !ids.includes(id)));
   }
   async function mutate(input: Record<string, unknown>) {
@@ -133,7 +133,7 @@ export default function StaffPanel() {
       await load();
       if (source === navigation.current) setNotice({ message: input.kind === "availability" ? (input.value ? "Produto liberado no cardápio." : "Produto pausado no cardápio.") : "Etapa atualizada.", error: false });
       return true;
-    } catch (error) { if (source === navigation.current) setNotice({ message: error instanceof AdminApiError ? error.message : "Não foi possível confirmar a alteração.", error: true }); return false; }
+    } catch (error) { if (input.kind === "status") await load(); if (source === navigation.current) setNotice({ message: error instanceof AdminApiError ? error.message : "Não foi possível confirmar a alteração.", error: true }); return false; }
     finally { mutation.current = false; setBusy(false); }
   }
   return <StaffWorkspace data={data} connected={data !== null && issue === null} busy={busy} issue={issue} notice={notice} unseen={unseen} onAcknowledge={acknowledge} onMutate={mutate} onDismiss={() => { navigation.current++; setNotice(null); }}/>;

@@ -6,10 +6,56 @@ import { adjustIngredientStock } from "../db/stock-adjustment.ts";
 import { reserveOrder } from "../db/order-reservation.ts";
 import { claimPushDeliveries, confirmPushDelivery, finishPushDelivery, hasPendingOrderPush, savePushTarget } from "../db/push.ts";
 import { pushRecoveryDelay, recoverOrderPush } from "../lib/push-recovery.ts";
+import { changeOrderStatus } from "../db/order-status.ts";
+import { createPanelApi } from "../lib/panel-api.ts";
 
 const order = (createdAt = Date.now()) => ({ id: crypto.randomUUID(), idempotencyKey: crypto.randomUUID(),
   fingerprint: "fixture", code: crypto.randomUUID().slice(0, 6), customer: "Teste", phone: "71900000000",
   address: "Rua de teste, 1", reference: "Teste", notes: "", subtotal: 1400, deliveryFee: 0, total: 1400, createdAt });
+
+test("concurrent status changes cannot both report success from the same status snapshot", async t => {
+  const db = await postgresFixture(t), placed = order();
+  await db.prepare("INSERT INTO ingredients(id,name,category,unit,stock,max_qty) VALUES ('carne','Carne','Carnes','unidade',50,4)").run();
+  await reserveOrder(db, placed, [{ id: "carne", name: "Carne", quantity: 1 }]);
+  let reads = 0, release;
+  const barrier = new Promise(resolve => { release = resolve; });
+  // Force both requests to read the same real PostgreSQL snapshot before either UPDATE.
+  const racing = { ...db, prepare(sql) {
+    const statement = db.prepare(sql);
+    if (!sql.startsWith("SELECT status FROM orders")) return statement;
+    return { bind(...args) { const bound = statement.bind(...args); return { async first() {
+      const row = await bound.first(); if (++reads === 2) release(); await barrier; return row;
+    } }; } };
+  } };
+  const api = createPanelApi({ identity: async () => ({ role: "admin", mustChangePassword: false }), status: (id, status) => changeOrderStatus(racing, id, status),
+    ownerData: async () => ({}), staffData: async () => ({}), catalog: async () => {}, history: async () => [], dispatch() {} });
+  const request = value => new Request("https://point.test/api/admin", { method: "POST", headers: { Origin: "https://point.test", "Content-Type": "application/json" }, body: JSON.stringify({ kind: "status", id: placed.id, value }) });
+  const responses = await Promise.all([api.POST(request("preparo")), api.POST(request("cancelado"))]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 400]);
+  const bodies = await Promise.all(responses.map(r => r.json()));
+  assert.equal(bodies.filter(body => body.ok === true).length, 1);
+  assert.match(bodies.find(body => body.error).error, /atualizado em outro aparelho/);
+  const saved = await db.prepare("SELECT status FROM orders WHERE id=?").bind(placed.id).first();
+  assert.ok(["preparo", "cancelado"].includes(saved.status));
+  assert.equal((await db.prepare("SELECT stock FROM ingredients WHERE id='carne'").first()).stock, saved.status === "cancelado" ? 50 : 49);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM finance").first()).n, 0);
+});
+
+test("status changes preserve transition rules, one receipt and one cancellation refund", async t => {
+  const db = await postgresFixture(t), completed = order(), cancelled = order();
+  await db.prepare("INSERT INTO ingredients(id,name,category,unit,stock,max_qty) VALUES ('carne','Carne','Carnes','unidade',50,4)").run();
+  await reserveOrder(db, completed, [{ id: "carne", name: "Carne", quantity: 1 }]);
+  await reserveOrder(db, cancelled, [{ id: "carne", name: "Carne", quantity: 1 }]);
+  for (const [id, status] of [["missing", "preparo"], [completed.id, "concluido"], [completed.id, "invalid"]]) await assert.rejects(changeOrderStatus(db, id, status));
+  for (const status of ["preparo", "entrega", "concluido"]) await changeOrderStatus(db, completed.id, status);
+  await changeOrderStatus(db, completed.id, "concluido"); // Repeated confirmations remain idempotent.
+  await assert.rejects(changeOrderStatus(db, completed.id, "cancelado"));
+  await changeOrderStatus(db, cancelled.id, "cancelado");
+  await changeOrderStatus(db, cancelled.id, "cancelado");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM finance").first()).n, 1);
+  assert.equal((await db.prepare("SELECT value FROM finance WHERE order_id=?").bind(completed.id).first()).value, completed.total);
+  assert.equal((await db.prepare("SELECT stock FROM ingredients WHERE id='carne'").first()).stock, 49);
+});
 
 test("board retains every active order independently of the latest 200 terminal orders", async t => {
   const db = await postgresFixture(t);

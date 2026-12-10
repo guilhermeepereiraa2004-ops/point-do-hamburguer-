@@ -5,13 +5,14 @@ import { validateCart, validateBurgerRecipients } from "@/domain/cart";
 import { reserveOrder } from "@/db/order-reservation";
 import { readBoardOrders } from "@/db/board-orders";
 import { adjustIngredientStock } from "@/db/stock-adjustment";
+import { changeOrderStatus } from "@/db/order-status";
 import { getTrackingSecret, orderConfirmation } from "@/lib/order-tracking";
 import { ingredients, prices, settings, orders, orderItems, movements, finance, manualFinance } from "@/db/pg-schema";
 import { eq, desc, and, gte, lt } from "drizzle-orm";
 import { buildCustomerProfiles, buildMonthlyReport, currentMonth } from "@/domain/reporting";
 import { validateAccompaniment, validateManualEntry, type ManualEntry } from "@/domain/management";
 import { saveAccompaniment, addManualEntry, setProductFeatured } from "@/db/management";
-import { canTransition, getStockShortages, InsufficientStockError, validateSelection, type Catalog, type Order, type Selection, type Status, statuses } from "@/domain/menu";
+import { getStockShortages, InsufficientStockError, validateSelection, type Catalog, type Order, type Selection, type Status } from "@/domain/menu";
 
 export async function getCatalog(): Promise<Catalog> {
   const db = getDb();
@@ -76,10 +77,7 @@ export async function getDashboard() {
     report: buildMonthlyReport(monthOrders, receipts, manualEntries, now) };
 }
 export async function updateStatus(id: string, next: Status) {
-  if (!statuses.includes(next)) throw new Error("Status inválido.");
-  const db = getDb(); const [order] = await db.select().from(orders).where(eq(orders.id, id));
-  if (!order || !canTransition(order.status as Status, next)) throw new Error("Esta alteração de status não é permitida.");
-  await getStore().prepare("UPDATE orders SET status=? WHERE id=? AND status=?").bind(next, id, order.status).run();
+  await changeOrderStatus(getStore(), id, next);
 }
 export async function updateCatalog(input: Record<string, unknown>) {
   const raw = getStore();

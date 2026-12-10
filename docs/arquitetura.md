@@ -119,3 +119,11 @@ Implantação: aplicar `0012_staff_role` pelo migrador PostgreSQL antes de direc
 
 ### Datas dos pedidos do funcionário
 O driver HTTP do Neon retorna `bigint` como texto. `readStaffDashboard` aceita esse tipo bruto e normaliza `createdAt` para número no DTO, como já faz `readBoardOrders` do proprietário, antes de serializar para o cliente. Assim `Date.toISOString` e a formatação em America/Bahia recebem milissegundos numéricos e não quebram o quadro após o login. A regressão usa o adaptador PostgreSQL com timestamp textual, além dos testes PGlite, que entregam número e isoladamente não reproduziam a falha de produção. Nenhum campo financeiro é acrescentado ao payload operacional.
+
+### Concorrência e recuperação de falhas no cliente
+
+`changeOrderStatus` valida a transição e verifica o número de linhas alteradas pelo UPDATE condicionado ao status lido. Uma alteração concorrente que invalida esse status retorna erro, sem confirmar uma operação não aplicada. Os dois painéis recarregam os pedidos após falha de mudança de etapa. Repetir um status já aplicado permanece idempotente, conforme a regra de domínio e os gatilhos existentes de estoque/financeiro; não há migração nem mudança de permissões.
+
+O carregamento do catálogo compartilha a requisição em andamento entre polling, foco e reconexão, em vez de interromper consultas lentas. Há limite de 15 segundos por tentativa, possibilidade de tentar novamente e proteção contra respostas após desmontagem. Falha antes da primeira carga válida mostra aviso; atualização silenciosa com falha preserva o último catálogo válido. O servidor continua validando preço, funcionamento e saldo ao reservar.
+
+Respostas HTML, JSON inválido e confirmações incompletas do checkout são tratadas com mensagem de recuperação, preservando seleção, dados de entrega e chave de idempotência. Falhas de estoque e hamburgueria fechada mantêm o contrato estruturado existente. O reconhecimento de alertas é compartilhado pelos painéis e funciona em memória quando localStorage está bloqueado ou cheio; nesse caso, sua persistência entre recargas não é possível. Não há mudança no envio push, service worker ou produção do som.

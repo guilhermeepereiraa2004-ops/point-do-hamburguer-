@@ -12,6 +12,7 @@ import { OrderBoard } from "./order-board";
 import { AdminNavigation, adminSectionLabel, type AdminSection } from "./admin-navigation";
 import { ManagementDialog, Overview, FinanceView, ProductCatalogView, type Receipt } from "./management-panels";
 import { StaffManagement } from "./staff-management";
+import { acknowledgeOrders, readAcknowledgedOrders } from "@/lib/order-acknowledgements";
 import { CustomerView } from './customer-view';
 import { useOrderSound } from "./use-order-sound";
 import { PushNotifications } from "./push-notifications";
@@ -71,7 +72,7 @@ export default function AdminPanel(){
      setConnectionIssue({message:signIn?'Sua sessão não dá acesso ao painel. Entre novamente.':fallback,signIn});
    }
  },[]);
- useEffect(()=>{try{ack.current=new Set(JSON.parse(localStorage.getItem('point-ack')||'[]'));}catch{}void load();const timer=setInterval(()=>void load(),5000);return()=>clearInterval(timer);},[load]);
+ useEffect(()=>{ack.current=readAcknowledgedOrders();void load();const timer=setInterval(()=>void load(),5000);return()=>clearInterval(timer);},[load]);
  useEffect(()=>{
    const refresh=()=>{if(document.visibilityState==='visible')void load();};
    const pushed=(event:MessageEvent)=>{if(event.data?.type==='POINT_NEW_ORDER')void load();};
@@ -79,7 +80,7 @@ export default function AdminPanel(){
    document.addEventListener('visibilitychange',refresh);navigator.serviceWorker?.addEventListener('message',pushed);
    return()=>{window.removeEventListener('online',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('pageshow',refresh);document.removeEventListener('visibilitychange',refresh);navigator.serviceWorker?.removeEventListener('message',pushed);};
  },[load]);
- function acknowledge(ids:string[]){ids.forEach(id=>ack.current.add(id));localStorage.setItem('point-ack',JSON.stringify([...ack.current]));setUnseen(s=>s.filter(id=>!ids.includes(id)));}
+ function acknowledge(ids:string[]){acknowledgeOrders(ack.current,ids);setUnseen(s=>s.filter(id=>!ids.includes(id)));}
  async function mutate(input:Record<string,unknown>){
    if(busy)return 'Aguarde a operação atual.';
    const sourceNavigation=navigationVersion.current;
@@ -97,6 +98,7 @@ export default function AdminPanel(){
      if(sourceNavigation===navigationVersion.current)setNotice({message,error:false});
      return null;
    }catch(error){
+     if(input.kind==='status')await load();
      const message=error instanceof AdminApiError?error.message:fallback;
      if(sourceNavigation===navigationVersion.current)setNotice({message,error:true});
      return message;
