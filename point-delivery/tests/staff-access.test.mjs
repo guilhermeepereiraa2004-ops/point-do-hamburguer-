@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hashPassword } from 'better-auth/crypto';
 import { postgresFixture } from './postgres-fixture.mjs';
+import { postgresDatabase } from '../db/postgres-adapter.ts';
 import { readStaffDashboard } from '../db/staff-operations.ts';
 import { createStaffAccount, listStaffAccounts, setStaffActive } from '../db/staff-accounts.ts';
 import { adminAccess } from '../db/admin-access.ts';
@@ -14,6 +15,24 @@ const base = 'https://point.example';
 const request = input => new Request(base + '/api/admin', { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
 const owner = { role: 'admin', mustChangePassword: false };
 const staff = { role: 'staff', mustChangePassword: false };
+
+test('Neon bigint timestamps are normalized before the employee board renders its dates', async () => {
+  const timestamp = 1796922000000;
+  const db = postgresDatabase({
+    query: async ({ sql }) => ({ rows: sql.includes('FROM orders WHERE') ? [{
+      id: 'test-order', code: 'TEST', customer: 'Teste', phone: '71900000000', address: 'Rua de teste, 1', reference: 'Teste', notes: '', status: 'recebido', createdAt: String(timestamp), burgers: '[]',
+    }] : [], rowCount: sql.includes('FROM orders WHERE') ? 1 : 0 }),
+    transaction: async () => { throw new Error('Read-only fixture'); },
+  });
+  const data = await readStaffDashboard(db);
+  const order = data.orders[0];
+  assert.equal(typeof order.createdAt, 'number');
+  assert.equal(order.createdAt, timestamp);
+  assert.equal(new Date(order.createdAt).toISOString(), new Date(timestamp).toISOString());
+  assert.doesNotThrow(() => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Bahia', dateStyle: 'short', timeStyle: 'short' }).format(order.createdAt));
+  assert.deepEqual(Object.keys(data).sort(), ['orders', 'role', 'stock']);
+  assert.equal('total' in order, false);
+});
 function panel(identity = staff) {
   const calls = [];
   return { calls, api: createPanelApi({ identity: async () => identity,
